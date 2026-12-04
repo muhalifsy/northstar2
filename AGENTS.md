@@ -3,7 +3,7 @@
 ## Canlı Yayın
 - Canlı site: https://northstar2.suleymannet.workers.dev
 - `main` dalına yapılan `push`, Cloudflare Workers Builds üzerinden otomatik canlı yayın (deploy) tetikler; yarım iş `main`'e gönderilmez.
-- Ön yüz (ekran) değişikliği yayınlandıktan sonra canlı sitede modül/konsol hatası olmadığı kontrol edilir.
+- İş bitince veya yayın (deploy) sonrası yerleşik tarayıcı önizlemesi (browser) açılmaz; kullanıcı siteyi kendi tarayıcısından kontrol eder.
 
 ## Cloudflare D1 Ücretsiz Kota (5M satır okuma/gün)
 - D1 byte değil okunan satır sayısını sayar. Günlük mum verileri sayfa yüklemesinde `market_candles`'tan satır satır değil, yıllık paketlenmiş `market_candle_years` tablosundan okunur; tüm mum yazmaları `saveMarketCandles` üzerinden geçer; "en son değer" sorgularında sınırsız `IN (...)` yerine seri başına `LIMIT 1` kullanılır.
