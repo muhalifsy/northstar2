@@ -545,20 +545,23 @@ function heldKeys() {
 function rowHtml(row, cells, held) {
   const isHeld = held.has(tickerKey(row));
   const info = [
+    MARKET_LABELS[row.market],
     row.lastDate ? `Closed daily candles through ${row.lastDate}` : "",
     row.count ? `${row.count} candles` : "",
     row.source,
     row.error ? `Last update failed: ${row.error}` : "",
   ].filter(Boolean).join(" · ");
-  const markets = MARKET_ORDER.map((market) => `<option value="${market}"${market === row.market ? " selected" : ""}>${MARKET_LABELS[market]}</option>`).join("");
+  const editHtml = view.editing && !isHeld
+    ? `<span class="lv-edit">
+        <select class="lv-market lv-market-${row.market}" data-level-market aria-label="Market of ${escapeAttr(row.symbol)}">${MARKET_ORDER.map((market) => `<option value="${market}"${market === row.market ? " selected" : ""}>${MARKET_LABELS[market]}</option>`).join("")}</select>
+        <button type="button" class="lv-remove" data-level-remove aria-label="Remove ${escapeAttr(row.symbol)}" title="Remove">×</button>
+      </span>`
+    : "";
   return `
     <div class="lv-row${row.waiting ? " lv-waiting" : ""}${row.error ? " lv-row-error" : ""}" data-level-id="${escapeAttr(row.id)}">
-      <select class="lv-market lv-market-${row.market}" data-level-market aria-label="Market of ${escapeAttr(row.symbol)}"${isHeld ? " disabled" : ""}>${markets}</select>
-      <strong class="lv-ticker${isHeld ? " lv-held" : ""}" title="${escapeAttr(info)}">${escapeHtml(row.symbol)}${row.error ? `<span class="lv-flag" aria-hidden="true">!</span>` : ""}</strong>
+      <strong class="lv-ticker lv-ticker-${row.market}" title="${escapeAttr(info)}">${escapeHtml(row.symbol)}${row.error ? `<span class="lv-flag" aria-hidden="true">!</span>` : ""}</strong>
       <div class="lv-ladder">${ladderHtml(row, cells)}</div>
-      ${view.editing && !isHeld ? `<span class="lv-edit">
-        <button type="button" class="lv-remove" data-level-remove aria-label="Remove ${escapeAttr(row.symbol)}" title="Remove">×</button>
-      </span>` : ""}
+      ${editHtml}
     </div>
   `;
 }

@@ -501,9 +501,15 @@
   }
 
   .lv-row {
-    grid-template-columns: 70px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 4px 8px;
     padding: 8px 2px;
+  }
+
+  .lv-ticker {
+    justify-self: start;
+    max-width: 100%;
+    padding: 4px 10px;
   }
 
   .lv-ladder {
@@ -513,7 +519,7 @@
   }
 
   .lv-edit {
-    grid-column: 3;
+    grid-column: 2;
     grid-row: 1;
   }
 

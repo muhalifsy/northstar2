@@ -2275,7 +2275,7 @@ button.danger {
 
 .lv-row {
   display: grid;
-  grid-template-columns: 74px 86px minmax(0, 1fr) auto;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 5px 6px;
@@ -2388,14 +2388,9 @@ button.danger {
   font-size: 0.72rem;
 }
 
-.lv-group-usa .lv-group-head { color: #1e40af; }
-.lv-group-bist .lv-group-head { color: #9a3412; }
-.lv-group-crypto .lv-group-head { color: #6b21a8; }
-
-.lv-market:disabled {
-  cursor: default;
-  opacity: 1;
-}
+.lv-group-usa .lv-group-head { color: #b91c30; }
+.lv-group-bist .lv-group-head { color: #008394; }
+.lv-group-crypto .lv-group-head { color: #366f1d; }
 
 .lv-row:last-child {
   border-bottom: 0;
@@ -2405,10 +2400,11 @@ button.danger {
   opacity: 0.55;
 }
 
+/* Shown on Watchlist rows only while Edit is active. */
 .lv-market {
   appearance: none;
-  width: 100%;
-  padding: 4px 6px;
+  width: 66px;
+  padding: 3px 6px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-strong);
@@ -2421,19 +2417,37 @@ button.danger {
   cursor: pointer;
 }
 
-.lv-market-bist { color: #9a3412; }
-.lv-market-usa { color: #1e40af; }
-.lv-market-crypto { color: #6b21a8; }
-
-.lv-held {
-  box-shadow: 0 3px 0 -1px #d4a017;
-}
+.lv-market-usa { color: #9f1229; }
+.lv-market-bist { color: #006878; }
+.lv-market-crypto { color: #2c5e1a; }
 
 .lv-ticker {
+  display: block;
   overflow: hidden;
+  padding: 5px 8px;
+  border-radius: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* Ticker background tint matched to the main chart index colours:
+   USA (Nasdaq #d7263d), BIST (BIST100 #00bcd4), Crypto (BTC #8bdc65). */
+.lv-ticker-usa {
+  background: rgba(215, 38, 61, 0.14);
+  color: #9f1229;
+}
+
+.lv-ticker-bist {
+  background: rgba(0, 188, 212, 0.16);
+  color: #006878;
+}
+
+.lv-ticker-crypto {
+  background: rgba(139, 220, 101, 0.24);
+  color: #2c5e1a;
 }
 
 .lv-flag {
@@ -2485,10 +2499,10 @@ button.danger {
 .lv-edit {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
-.lv-dragging .lv-remove {
+.lv-dragging .lv-edit {
   opacity: 0 !important;
 }
 

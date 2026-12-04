@@ -111,8 +111,9 @@ internal names (`abd` keys, ids, `js/abd.js`, D1 tables) keep their old spelling
   `DAILY_ROWS_VERSION` whenever the row calculation changes
 - `js/levels.js` Levels page: price ladder per ticker (values sorted by price, colour per kind), Show menu, list edits.
   Rows reorder by drag within their group (ticker or empty spot; mouse after a small move, touch after a
-  long press); dragging switches the sort to "As added" and saves the whole list. × shows on Watchlist rows only
-  when Edit (next to the Watchlist heading) is toggled on.
+  long press); dragging switches the sort to "As added" and saves the whole list. Ticker badges carry a pastel market
+  tint matching the main chart's index colours (USA/BIST/Crypto); market picker and × show on Watchlist rows only when
+  Edit (next to the Watchlist heading) is toggled on.
 - `js/break-even.js` break-even price of an open holding (pure; `node --test tests/break-even.test.js`): price at
   which selling every open share, after tax on the gain over the FIFO basis and the sale fee, pays back the deposit
   shadow balance. Levels shows it as `BE` on held tickers and as an inline-editable `BUY` target price on Watchlist
