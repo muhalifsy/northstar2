@@ -7,6 +7,7 @@ README.md
 .assetsignore
 .git
 .claude
+.agents
 node_modules
 .wrangler
 old-backup.sql
