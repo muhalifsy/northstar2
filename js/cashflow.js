@@ -7,6 +7,9 @@ import { refreshTrMarketData, trIsOpen, trCurrentOrExitValue, toYahooTrSymbol } 
 import { refreshCryptoPrices } from "./crypto.js";
 import { invalidateCashFlowReturns, cashBalancesForDate, setMarketDataMessages } from "./performance.js";
 import { accountUsdCashSplitForDate, getYearsQuarterCashRows, cryptoHistorySymbol } from "./quarter.js";
+import { cashFlowDiffDays, cashFlowYieldForDate } from "./interest.js";
+
+export { cashFlowDiffDays, cashFlowYieldForDate };
 
 export async function loadCashFlowData() {
   state.cashFlowLoadError = "";
@@ -679,22 +682,6 @@ function cashFlowGroupMovementsByDate(movements) {
     (map[date] ||= []).push(item);
     return map;
   }, {});
-}
-
-
-export function cashFlowDiffDays(left, right) {
-  return Math.max(0, Math.round((new Date(`${right}T12:00:00`) - new Date(`${left}T12:00:00`)) / 86400000));
-}
-
-
-export function cashFlowYieldForDate(points, date) {
-  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
-  let found = sorted[0]?.rate || 0;
-  for (const point of sorted) {
-    if (point.date <= date) found = point.rate;
-    else break;
-  }
-  return found;
 }
 
 

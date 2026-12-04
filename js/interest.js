@@ -1,6 +1,18 @@
-import { state } from "./state.js";
-import { maxDate, minDate, diffDays, toIsoDate, round2 } from "./util.js";
-import { cashFlowDiffDays, cashFlowYieldForDate } from "./cashflow.js";
+export function cashFlowDiffDays(left, right) {
+  return Math.max(0, Math.round((new Date(`${right}T12:00:00`) - new Date(`${left}T12:00:00`)) / 86400000));
+}
+
+
+export function cashFlowYieldForDate(points, date) {
+  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date));
+  let found = sorted[0]?.rate || 0;
+  for (const point of sorted) {
+    if (point.date <= date) found = point.rate;
+    else break;
+  }
+  return found;
+}
+
 
 export function cashFlowAccrueWithCurve(principal, startDate, endDate, curvePoints) {
   if (!curvePoints?.length) return 0;
@@ -48,51 +60,3 @@ export function addIsoMonths(date, months) {
   target.setUTCDate(Math.min(day, lastDay));
   return target.toISOString().slice(0, 10);
 }
-
-
-function accrueLotsToDate(lots, targetDate, gs3mByMonth) {
-  for (const lot of lots) {
-    if (lot.remainingShares <= 0) continue;
-    lot.netCost = accrueUsdCarry(lot.netCost, lot.accrualDate ?? lot.date, targetDate, gs3mByMonth);
-    lot.accrualDate = toIsoDate(targetDate);
-  }
-}
-
-
-function accrueUsdCarry(amount, startDate, endDate = new Date(), gs3mByMonth = state.gs3mByMonth) {
-  if (!Number.isFinite(amount)) return 0;
-  if (amount <= 0) return round2(amount);
-  const start = new Date(startDate);
-  const end = new Date(endDate);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end) return round2(amount);
-
-  const currentMonthStart = new Date();
-  currentMonthStart.setDate(1);
-  currentMonthStart.setHours(0, 0, 0, 0);
-
-  const effectiveEnd = minDate(end, currentMonthStart);
-  if (effectiveEnd <= start) return round2(amount);
-
-  let value = amount;
-  let cursor = new Date(start.getFullYear(), start.getMonth(), 1);
-
-  while (cursor < effectiveEnd) {
-    const nextMonth = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
-    const rangeStart = maxDate(start, cursor);
-    const rangeEnd = minDate(effectiveEnd, nextMonth);
-
-    if (rangeEnd > rangeStart) {
-      const monthKey = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, "0")}`;
-      const annualRate = Number(gs3mByMonth?.get(monthKey));
-      if (Number.isFinite(annualRate)) {
-        const days = diffDays(rangeStart, rangeEnd);
-        value *= Math.pow(1 + annualRate / 100 / 360, days);
-      }
-    }
-
-    cursor = nextMonth;
-  }
-
-  return round2(value);
-}
-
