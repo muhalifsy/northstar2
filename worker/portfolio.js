@@ -86,16 +86,26 @@ export async function handleGetSettings(request, env) {
   return json(request, { settings });
 }
 
+const ALLOWED_SETTINGS_KEYS = new Set([
+  "taxRates",
+  "rebuyMonths",
+  "manualPortfolio",
+]);
+
 export async function handlePutSettings(request, env) {
   ensureDb(env);
   await ensureUserSettingsDb(env);
   const user = await requireUser(request, env);
   if (!user) return json(request, { error: "Unauthorized." }, 401);
   const body = await request.json().catch(() => null);
-  const settings = body?.settings && typeof body.settings === "object" ? body.settings : null;
+  const settings = body?.settings && typeof body.settings === "object" && !Array.isArray(body.settings) ? body.settings : null;
   if (!settings) return json(request, { error: "Settings payload is required." }, 400);
+  const entries = Object.entries(settings);
+  const invalidKey = entries.find(([key]) => !ALLOWED_SETTINGS_KEYS.has(key));
+  if (invalidKey) return json(request, { error: "Unsupported setting key." }, 400);
+  if (!entries.length) return json(request, { ok: true });
   const now = nowIso();
-  await env.DB.batch(Object.entries(settings).map(([key, value]) =>
+  await env.DB.batch(entries.map(([key, value]) =>
     env.DB.prepare(
       "INSERT OR REPLACE INTO user_settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)"
     ).bind(user.id, key, JSON.stringify(value), now)

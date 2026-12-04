@@ -13,8 +13,20 @@ export async function handleRegister(request, env) {
     return json(request, { error: "Username and password are required." }, 400);
   }
 
+  if (username.length < 2 || username.length > 64) {
+    return json(request, { error: "Username must be between 2 and 64 characters." }, 400);
+  }
+
   if (password.length < 6) {
     return json(request, { error: "Password must be at least 6 characters." }, 400);
+  }
+
+  const registerKeys = registerAttemptKeys(request);
+  if (registerKeys.length) {
+    const waitMinutes = await blockedMinutes(env, registerKeys, REGISTER_MAX_ATTEMPTS, REGISTER_WINDOW_MINUTES);
+    if (waitMinutes) {
+      return json(request, { error: `Too many registration attempts. Try again in ${waitMinutes} minute${waitMinutes === 1 ? "" : "s"}.` }, 429);
+    }
   }
 
   const existing = await env.DB.prepare(
@@ -22,6 +34,7 @@ export async function handleRegister(request, env) {
   ).bind(username).first();
 
   if (existing) {
+    if (registerKeys.length) await recordAttempt(env, registerKeys, REGISTER_WINDOW_MINUTES);
     return json(request, { error: "That username is already taken." }, 409);
   }
 
@@ -32,6 +45,8 @@ export async function handleRegister(request, env) {
   await env.DB.prepare(
     "INSERT INTO users (id, username, password_hash, salt, created_at, status, is_admin) VALUES (?, ?, ?, ?, ?, 'pending', 0)"
   ).bind(userId, username, passwordHash, salt, nowIso()).run();
+
+  if (registerKeys.length) await recordAttempt(env, registerKeys, REGISTER_WINDOW_MINUTES);
 
   return json(request, {
     ok: true,
@@ -52,7 +67,7 @@ export async function handleLogin(request, env) {
   }
 
   const attemptKeys = loginAttemptKeys(request, username);
-  const waitMinutes = await loginBlockedMinutes(env, attemptKeys);
+  const waitMinutes = await blockedMinutes(env, attemptKeys, LOGIN_MAX_FAILURES, LOGIN_WINDOW_MINUTES);
   if (waitMinutes) {
     return json(request, { error: `Too many failed sign-ins. Try again in ${waitMinutes} minute${waitMinutes === 1 ? "" : "s"}.` }, 429);
   }
@@ -62,13 +77,13 @@ export async function handleLogin(request, env) {
   ).bind(username).first();
 
   if (!user) {
-    await recordLoginFailure(env, attemptKeys);
+    await recordAttempt(env, attemptKeys, LOGIN_WINDOW_MINUTES);
     return json(request, { error: "Incorrect username or password." }, 401);
   }
 
   const passwordHash = await hashPassword(password, user.salt);
-  if (passwordHash !== user.password_hash) {
-    await recordLoginFailure(env, attemptKeys);
+  if (!constantTimeEqual(passwordHash, user.password_hash)) {
+    await recordAttempt(env, attemptKeys, LOGIN_WINDOW_MINUTES);
     return json(request, { error: "Incorrect username or password." }, 401);
   }
   await clearLoginFailures(env, attemptKeys);
@@ -88,12 +103,13 @@ export async function handleLogin(request, env) {
   });
 }
 
-// Password guessing: failed sign-ins are counted per username and per client
-// IP; after LOGIN_MAX_FAILURES within LOGIN_WINDOW_MINUTES the next tries
-// are refused until that window has passed. A successful sign-in clears the
-// counts.
+// Password guessing and registration spam: attempts are counted in
+// login_attempts per username / IP; once the limit within the window is
+// reached, further requests wait until the window passes.
 const LOGIN_MAX_FAILURES = 5;
 const LOGIN_WINDOW_MINUTES = 15;
+const REGISTER_MAX_ATTEMPTS = 5;
+const REGISTER_WINDOW_MINUTES = 60;
 
 function loginAttemptKeys(request, username) {
   const keys = [`user:${String(username).trim().toLowerCase()}`];
@@ -102,34 +118,52 @@ function loginAttemptKeys(request, username) {
   return keys;
 }
 
-function loginWindowStart() {
-  return new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60000).toISOString();
+function registerAttemptKeys(request) {
+  const ip = request.headers.get("CF-Connecting-IP");
+  return ip ? [`reg-ip:${ip}`] : [];
 }
 
-async function loginBlockedMinutes(env, keys) {
+function windowStartIso(windowMinutes) {
+  return new Date(Date.now() - windowMinutes * 60000).toISOString();
+}
+
+async function blockedMinutes(env, keys, maxAttempts, windowMinutes) {
   await ensureLoginAttemptsDb(env);
   const results = await env.DB.batch(keys.map((key) => env.DB.prepare(
     "SELECT failures, first_at FROM login_attempts WHERE key = ?"
   ).bind(key)));
+  const windowStart = windowStartIso(windowMinutes);
   let wait = 0;
   for (const result of results) {
     const row = result.results?.[0];
-    if (!row || row.failures < LOGIN_MAX_FAILURES || row.first_at < loginWindowStart()) continue;
-    const endsAt = Date.parse(row.first_at) + LOGIN_WINDOW_MINUTES * 60000;
+    if (!row || row.failures < maxAttempts || row.first_at < windowStart) continue;
+    const endsAt = Date.parse(row.first_at) + windowMinutes * 60000;
     wait = Math.max(wait, Math.ceil((endsAt - Date.now()) / 60000));
   }
   return wait;
 }
 
-async function recordLoginFailure(env, keys) {
+async function recordAttempt(env, keys, windowMinutes) {
+  await ensureLoginAttemptsDb(env);
   const now = nowIso();
-  const windowStart = loginWindowStart();
+  const windowStart = windowStartIso(windowMinutes);
   await env.DB.batch(keys.map((key) => env.DB.prepare(
     `INSERT INTO login_attempts (key, failures, first_at) VALUES (?, 1, ?)
      ON CONFLICT(key) DO UPDATE SET
        failures = CASE WHEN first_at < ? THEN 1 ELSE failures + 1 END,
        first_at = CASE WHEN first_at < ? THEN excluded.first_at ELSE first_at END`
   ).bind(key, now, windowStart, windowStart)));
+}
+
+export function constantTimeEqual(a, b) {
+  const left = String(a ?? "");
+  const right = String(b ?? "");
+  let diff = left.length ^ right.length;
+  const length = Math.max(left.length, right.length);
+  for (let index = 0; index < length; index += 1) {
+    diff |= (left.charCodeAt(index) || 0) ^ (right.charCodeAt(index) || 0);
+  }
+  return diff === 0;
 }
 
 async function clearLoginFailures(env, keys) {
@@ -199,13 +233,17 @@ export async function requireUser(request, env) {
   if (!token) return null;
 
   const session = await env.DB.prepare(
-    `SELECT sessions.id, sessions.user_id, sessions.expires_at, users.username, users.is_admin
+    `SELECT sessions.id, sessions.user_id, sessions.expires_at, users.username, users.is_admin, users.status
      FROM sessions
      INNER JOIN users ON users.id = sessions.user_id
      WHERE sessions.id = ?`
   ).bind(token).first();
 
   if (!session) return null;
+
+  if (session.status !== "approved") {
+    return null;
+  }
 
   if (new Date(session.expires_at).getTime() <= Date.now()) {
     await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(token).run();

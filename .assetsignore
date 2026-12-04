@@ -4,6 +4,7 @@ wrangler.toml
 schema.sql
 README.md
 AGENTS.md
+CLAUDE.md
 .gitignore
 .assetsignore
 .git

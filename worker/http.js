@@ -17,20 +17,35 @@ export async function parseBody(request) {
   };
 }
 
-export function corsHeaders(request) {
-  const origin = request.headers.get("Origin") || "https://codexabdyeni2.suleymannet.workers.dev";
-  const requestedHeaders =
-    request.headers.get("Access-Control-Request-Headers") || "Content-Type, Authorization";
-  const requestedMethod =
-    request.headers.get("Access-Control-Request-Method") || "GET, POST, PUT, OPTIONS";
+const ALLOWED_ORIGINS = new Set([
+  "https://northstar2.suleymannet.workers.dev",
+]);
 
-  return {
-    "Access-Control-Allow-Origin": origin,
-    Vary: "Origin, Access-Control-Request-Headers, Access-Control-Request-Method",
-    "Access-Control-Allow-Methods": requestedMethod,
-    "Access-Control-Allow-Headers": requestedHeaders,
+const LOCAL_ORIGIN_RE = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i;
+
+export function isAllowedOrigin(origin, requestUrl = "") {
+  if (!origin) return false;
+  if (ALLOWED_ORIGINS.has(origin) || LOCAL_ORIGIN_RE.test(origin)) return true;
+  if (requestUrl) {
+    try {
+      if (new URL(requestUrl).origin === origin) return true;
+    } catch {}
+  }
+  return false;
+}
+
+export function corsHeaders(request) {
+  const origin = request.headers.get("Origin") || "";
+  const headers = {
+    Vary: "Origin",
+    "Access-Control-Allow-Methods": "GET, POST, PUT, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Max-Age": "86400",
   };
+  if (isAllowedOrigin(origin, request.url)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
 }
 
 export function json(request, payload, status = 200) {
