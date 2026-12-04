@@ -29,10 +29,17 @@ test("partly recouped: balance below the basis, no tax at that price", () => {
   close(net(input, 40), 400);
 });
 
-test("fully recouped or empty: nothing to show", () => {
-  assert.equal(breakEvenPrice({ qty: 10, basis: 1000, balance: -5 }), null);
-  assert.equal(breakEvenPrice({ qty: 10, basis: 1000, balance: 0 }), null);
+test("recouped: negative or zero unit cost", () => {
+  close(breakEvenPrice({ qty: 10, basis: 1000, balance: -50 }), -5);
+  close(breakEvenPrice({ qty: 10, basis: 1000, balance: -50, fee: 2 }), -4.8);
+  const zero = breakEvenPrice({ qty: 10, basis: 1000, balance: 0 });
+  assert.equal(zero, 0);
+  assert.equal(Object.is(zero, -0), false);
+});
+
+test("empty or non-finite balance: returns null", () => {
   assert.equal(breakEvenPrice({ qty: 0, basis: 0, balance: 100 }), null);
+  assert.equal(breakEvenPrice({ qty: 10, basis: 1000, balance: NaN }), null);
 });
 
 test("combined: shares, basis and balances added, one fee", () => {
@@ -52,5 +59,6 @@ test("combined: a recouped separate buy lowers the others' break-even", () => {
     { qty: 10, basis: 500, balance: -200 },
   ]);
   close(result.price, 40);
-  assert.equal(combinedBreakEven([{ qty: 10, basis: 500, balance: -200 }]), null);
+  const recouped = combinedBreakEven([{ qty: 10, basis: 500, balance: -200 }]);
+  close(recouped.price, -20);
 });

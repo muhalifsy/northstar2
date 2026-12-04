@@ -325,11 +325,15 @@ function athTitle(row) {
 }
 
 function breakEvenTitle(info) {
-  const decimals = decimalsFor(info.price);
+  const unitCost = info.basis / info.qty;
+  const decimals = decimalsFor(unitCost || info.price);
   const shares = Number.isInteger(info.qty) ? formatNumber(info.qty, 0) : formatNumber(info.qty, 8).replace(/\.?0+$/, "");
+  const lead = info.price <= 0
+    ? "Break-even (recouped): the money put in plus deposit interest is already back; a negative value is the net surplus per open share"
+    : "Break-even: selling every open share here pays back the money in plus deposit interest, after tax and the sale fee";
   return [
-    "Break-even: selling every open share here pays back the money in plus deposit interest, after tax and the sale fee",
-    `unit cost ${formatNumber(info.basis / info.qty, decimals)}`,
+    lead,
+    `unit cost ${formatNumber(unitCost, decimals)}`,
     `${shares} shares`,
     info.count > 1 ? `${info.count} positions combined` : "",
   ].filter(Boolean).join(" · ");
@@ -379,7 +383,11 @@ function ladderHtml(row, cells) {
     const title = isPrice
       ? (liveMissing ? "Last close; no live price right now" : "Current price")
       : cellTitle(item.key, row);
-    const note = isPrice ? (liveMissing ? "CLOSE" : CELLS.price[0]) : `${CELLS[item.key][0]} · ${percentText(item.value, price)}`;
+    const note = isPrice
+      ? (liveMissing ? "CLOSE" : CELLS.price[0])
+      : item.key === "be" && item.value < 0
+        ? CELLS.be[0]
+        : `${CELLS[item.key][0]} · ${percentText(item.value, price)}`;
     return `<span class="lv-cell lv-${item.key}" title="${escapeAttr(title)}"><b>${formatNumber(item.value, decimals)}</b><small>${escapeHtml(note)}</small></span>`;
   });
   const empty = cells
@@ -387,9 +395,7 @@ function ladderHtml(row, cells) {
     .filter((key) => !Number.isFinite(row.values[key]) && (key !== "be" || row.held))
     .map((key) => {
       const needed = row.missing?.[key];
-      const title = key === "be"
-        ? "Already recouped: the money put in plus deposit interest is back, so there is no break-even left."
-        : row.waiting
+      const title = row.waiting
         ? "Loading price history…"
         : needed
           ? `${CELLS[key][1]} needs ${needed} closed daily candles; ${row.count} available.`

@@ -7,15 +7,16 @@
 //   basis    their FIFO purchase cost (the taxed gain is value − basis)
 //   balance  deposit shadow balance still owed (≤ 0 once recouped)
 //   fee      sale fee, taxRate as a decimal (0.1 = 10 %)
-// Returns null when there is nothing to recoup (the price would be ≤ 0).
+// Once recouped (balance + fee ≤ 0), returns the negative or zero unit cost
+// (owed / qty), matching the negative remaining cost on the position tabs.
+// Returns null only when qty ≤ 0 or balance is not finite.
 export function breakEvenPrice({ qty, basis, balance, fee = 0, taxRate = 0 }) {
   if (!(qty > 0) || !Number.isFinite(balance)) return null;
   const owed = balance + (fee || 0);
-  if (!(owed > 0)) return null;
   const rate = Math.min(Math.max(taxRate || 0, 0), 0.99);
   const cost = Math.max(basis || 0, 0);
-  // Below the basis there is no gain, so no tax: value must equal what is owed.
-  if (owed <= cost) return owed / qty;
+  // Below the basis (including ≤ 0) there is no gain, so no tax: value equals what is owed.
+  if (owed <= cost) return owed / qty || 0;
   // Above it: qty·P − rate·(qty·P − basis) = owed.
   return (owed - rate * cost) / (qty * (1 - rate));
 }
