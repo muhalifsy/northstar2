@@ -17,6 +17,9 @@ const TALK_NOTE =
 
 const WORK_NOTE =
   '[sinerji-kilidi] Uygulama modu açık («sinerji bitti»): bu mesajın işi için yazma, commit, push ve deploy izni var. ' +
+  'Ana kök klasöre doğrudan yazma teknik olarak engellidir; ' +
+  'node C:/claude/yatırım_takip/.agents/plugins/sinerji-kilidi/pencere.mjs ac <proje-yolu> <ad> ile ' +
+  'C:/claude/gemini-pencereler/<proje>/<ad> worktree açıp orada çalış, bitince push/deploy et ve pencere.mjs kapat ile kapat. ' +
   'git add -A / . / commit -a yasak; yalnızca değiştirilen dosyaları tek tek ekle.'
 
 const FILE_WRITE_TOOLS = new Set([
@@ -70,6 +73,8 @@ const SHELL_RULES = [
     'curl ile veri gönderme',
   ],
   [/\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^;&|\n]*-Method\s+(Post|Put|Patch|Delete)\b/i, 'web isteğiyle veri gönderme'],
+  [/\bsend_mail\.py\b/i, 'mail gönderme'],
+  [/\bboard_yorum\.py\b/i, 'Board yorum yazma'],
   [/\b(systemctl|service)\s+(\S+\s+)?(start|stop|restart|reload|enable|disable|mask|unmask)\b/i, 'servis değişikliği'],
   [/\bcrontab\s+(-r|-e|\S+\.\S+)/i, 'cron değişikliği'],
   [/\b(docker|docker-compose|kubectl)\s+(run|rm|stop|start|restart|up|down|apply|delete|exec|compose\s+(up|down))\b/i, 'konteyner değişikliği'],
@@ -80,6 +85,12 @@ const GIT_SWEEP = [
   /\bgit\s+(?:-C\s+\S+\s+)*add\b[^;&|\n]*(?:\s)(-A|--all|\.)(?=\s|$|[;&|\n])/i,
   /\bgit\s+(?:-C\s+\S+\s+)*commit\b[^;&|\n]*\s-(?!-)[a-zA-Z]*a[a-zA-Z]*(?=\s|$|[;&|\n])/,
 ]
+
+const MERGE_NOT_FF = String.raw`merge(?!\s+(?:-q\s+|--quiet\s+)*--ff-only\b)`
+const GIT_ROOT_WRITE = new RegExp(
+  String.raw`\bgit\s+(?:-C\s+(\S+)\s+)*(commit|push|${MERGE_NOT_FF}|rebase|reset|revert|cherry-pick|add|rm|mv|restore|checkout|switch|apply|am|clean|stash(?!\s+(?:list|show)\b)|${PULL_NOT_FF})\b`,
+  'gi',
+)
 
 const SQL_WRITE =
   /\b(INSERT\s+(OR\s+\w+\s+)?INTO|UPDATE\s+\w+\s+SET|DELETE\s+(\w+\s+)?FROM|DROP\s+(TABLE|INDEX|VIEW|DATABASE|TRIGGER|PROCEDURE)|ALTER\s+TABLE|(?<!SHOW\s+)CREATE\s+(TABLE|INDEX|VIEW|TRIGGER|PROCEDURE|DATABASE)|TRUNCATE\s+TABLE|REPLACE\s+INTO|SET\s+(GLOBAL|PERSIST)\b)/i
@@ -151,24 +162,55 @@ export function resolvePath(raw, cwd) {
   return normalizePath(p)
 }
 
-export function createEnv({ cwd = '', workspacePaths = [], artifactDirectoryPath = '', hasGit } = {}) {
+export function createEnv({ cwd = '', workspacePaths = [], artifactDirectoryPath = '', hasGit, gitKind } = {}) {
   const normCwd = normalizePath(cwd)
   const roots = workspacePaths.map(normalizePath).filter(Boolean)
   const artifactDir = normalizePath(artifactDirectoryPath)
-  const checkGit =
-    hasGit ??
-    ((dir) => {
-      try {
-        return fs.existsSync(path.join(dir, '.git'))
-      } catch {
-        return false
-      }
-    })
+  const tempDir = normalizePath(os.tmpdir())
+  const detectGitKindAt =
+    gitKind ??
+    (hasGit
+      ? (dir) => (hasGit(dir) ? 'root' : null)
+      : (dir) => {
+          try {
+            const st = fs.statSync(path.join(dir, '.git'))
+            return st.isDirectory() ? 'root' : st.isFile() ? 'worktree' : null
+          } catch {
+            return null
+          }
+        })
+
+  function walkGitKind(absNormPath) {
+    if (!absNormPath) return null
+    let dir = absNormPath
+    for (let i = 0; i < 40 && dir.includes('/'); i++) {
+      const kind = detectGitKindAt(dir)
+      if (kind) return kind
+      const idx = dir.lastIndexOf('/')
+      if (idx <= 0) break
+      dir = dir.slice(0, idx)
+    }
+    return null
+  }
 
   return {
     cwd: normCwd,
     roots,
     artifactDir,
+    tempDir,
+    gitKind: walkGitKind,
+    isScratch(absNormPath) {
+      if (!absNormPath) return false
+      if (artifactDir && (absNormPath === artifactDir || absNormPath.startsWith(`${artifactDir}/`))) return true
+      if (tempDir && (absNormPath === tempDir || absNormPath.startsWith(`${tempDir}/`))) return true
+      return (
+        absNormPath === '/dev/null' ||
+        absNormPath === '$null' ||
+        absNormPath.startsWith('/tmp/') ||
+        absNormPath.includes('/temp/') ||
+        absNormPath.includes('/scratchpad/')
+      )
+    },
     isProject(absNormPath) {
       if (!absNormPath) return false
       if (artifactDir && (absNormPath === artifactDir || absNormPath.startsWith(`${artifactDir}/`))) {
@@ -177,14 +219,7 @@ export function createEnv({ cwd = '', workspacePaths = [], artifactDirectoryPath
       for (const r of roots) {
         if (absNormPath === r || absNormPath.startsWith(`${r}/`)) return true
       }
-      let dir = absNormPath
-      for (let i = 0; i < 40 && dir.includes('/'); i++) {
-        if (checkGit(dir)) return true
-        const idx = dir.lastIndexOf('/')
-        if (idx <= 0) break
-        dir = dir.slice(0, idx)
-      }
-      return false
+      return walkGitKind(absNormPath) !== null
     },
   }
 }
@@ -485,13 +520,44 @@ export function blockedInTalk(toolName, toolArgs, env) {
   return null
 }
 
-export function blockedInWork(toolName, toolArgs) {
+export function blockedInWork(toolName, toolArgs, env) {
+  if (FILE_WRITE_TOOLS.has(toolName)) {
+    const filePath = String(
+      toolArgs?.Path ?? toolArgs?.TargetFile ?? toolArgs?.file_path ?? toolArgs?.notebook_path ?? '',
+    )
+    if (!filePath || !env) return null
+    const resolved = resolvePath(filePath, env.cwd)
+    if (!resolved || env.isScratch(resolved)) return null
+    if (env.gitKind(resolved) === 'root') {
+      return (
+        `ana kök klasöre yazma engellendi (${filePath}) — ` +
+        'önce pencere.mjs ac <proje-yolu> <ad> ile C:/claude/gemini-pencereler/<proje>/<ad> worktree aç'
+      )
+    }
+    return null
+  }
   if (toolName !== 'run_command') return null
   const command = String(toolArgs?.CommandLine ?? toolArgs?.command ?? '')
   const body = stripHeredocs(command)
-  const plain = maskQuotes(body, quotedParts(body))
+  const quotes = quotedParts(body)
+  const plain = maskQuotes(body, quotes)
   if (GIT_SWEEP.some((p) => p.test(plain))) {
     return 'git add -A / . veya git commit -a yasak (yalnızca değiştirilen dosyaları tek tek ekle)'
+  }
+  if (!env) return null
+  const effEnv = updateEffectiveEnv(command, env)
+  for (const m of plain.matchAll(GIT_ROOT_WRITE)) {
+    const start = m.index ?? 0
+    const rawSeg = body.slice(start, start + m[0].length)
+    const cMatches = [...rawSeg.matchAll(/-C\s+('[^']*'|"[^"]*"|\S+)/g)]
+    const lastC = cMatches.length ? cMatches[cMatches.length - 1][1] : null
+    const targetDir = lastC ? resolvePath(lastC, effEnv.cwd) : effEnv.cwd
+    if (targetDir && effEnv.gitKind(targetDir) === 'root') {
+      return (
+        `ana kök klasörde git yazma komutu engellendi (${m[2]}) — ` +
+        'önce pencere.mjs ac <proje-yolu> <ad> ile C:/claude/gemini-pencereler/<proje>/<ad> worktree aç'
+      )
+    }
   }
   return null
 }
@@ -560,8 +626,16 @@ export function handleHook(payload, opts = {}) {
     const toolName = String(payload?.toolCall?.name ?? '')
     const toolArgs = payload?.toolCall?.args ?? {}
 
+    const env =
+      opts.env ??
+      createEnv({
+        cwd: payload?.cwd ?? '',
+        workspacePaths: Array.isArray(payload?.workspacePaths) ? payload.workspacePaths : [],
+        artifactDirectoryPath: payload?.artifactDirectoryPath ?? '',
+      })
+
     if (allowed) {
-      const workReason = blockedInWork(toolName, toolArgs)
+      const workReason = blockedInWork(toolName, toolArgs, env)
       if (workReason) {
         return {
           decision: 'deny',
@@ -571,13 +645,6 @@ export function handleHook(payload, opts = {}) {
       return { decision: 'allow' }
     }
 
-    const env =
-      opts.env ??
-      createEnv({
-        cwd: payload?.cwd ?? '',
-        workspacePaths: Array.isArray(payload?.workspacePaths) ? payload.workspacePaths : [],
-        artifactDirectoryPath: payload?.artifactDirectoryPath ?? '',
-      })
     const reason = blockedInTalk(toolName, toolArgs, env)
     if (reason) {
       return {

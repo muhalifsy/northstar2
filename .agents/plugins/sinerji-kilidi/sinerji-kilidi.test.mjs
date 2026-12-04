@@ -5,18 +5,31 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { closeWorktree, openWorktree } from './pencere.mjs'
 import { createEnv, handleHook, PHRASE } from './sinerji-kilidi.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const SCRIPT = path.join(__dirname, 'sinerji-kilidi.mjs')
 const PROJECT = 'C:/claude/yatırım_takip'
+const WORKTREE = 'C:/claude/gemini-pencereler/yatırım_takip/test-is'
+const ITM_ROOT = 'C:/claude/itm-master'
+const ITM_WORKTREE = 'C:/claude/gemini-pencereler/itm-master/agents-md'
 
 function makeEnv(cwd = PROJECT) {
   return createEnv({
     cwd,
     workspacePaths: [PROJECT],
     artifactDirectoryPath: 'C:/Users/sy dell/.gemini/antigravity/brain/conv-1',
-    hasGit: (dir) => dir === 'c:/claude/yatırım_takip' || dir === 'c:/claude/itm-master',
+    gitKind: (dir) => {
+      if (dir === 'c:/claude/yatırım_takip' || dir === 'c:/claude/itm-master') return 'root'
+      if (
+        dir === 'c:/claude/gemini-pencereler/yatırım_takip/test-is' ||
+        dir === 'c:/claude/gemini-pencereler/itm-master/agents-md'
+      ) {
+        return 'worktree'
+      }
+      return null
+    },
   })
 }
 
@@ -43,8 +56,9 @@ test('PHRASE matches Turkish dotted/dotless i and spacing variants', () => {
   assert.equal(PHRASE.test('tamam ok'), false)
 })
 
-test('Talk mode blocks file edits inside project and any git repo', () => {
+test('Talk mode blocks file edits inside project, worktree, and any git repo', () => {
   assert.equal(preTool('evet yapalım', 'edit_file', { Path: 'C:\\claude\\yatırım_takip\\app.js' }).decision, 'deny')
+  assert.equal(preTool('tamam', 'write_file', { Path: `${WORKTREE}/app.js` }).decision, 'deny')
   assert.equal(preTool('tamam', 'write_file', { Path: 'C:\\claude\\itm-master\\foo.txt' }).decision, 'deny')
   assert.equal(preTool('tamam', 'write_file', { Path: 'C:\\claude\\northstar yedek\\note.txt' }).decision, 'allow')
   assert.equal(
@@ -53,7 +67,7 @@ test('Talk mode blocks file edits inside project and any git repo', () => {
   )
 })
 
-test('Talk mode blocks git write, deploy, SQL write, and project file mutations', () => {
+test('Talk mode blocks git write, deploy, SQL write, send_mail.py, board_yorum.py, and file mutations', () => {
   const blocked = [
     'git commit -m "x"',
     'git -C "C:\\claude\\yatırım_takip" commit -m "x"',
@@ -62,6 +76,8 @@ test('Talk mode blocks git write, deploy, SQL write, and project file mutations'
     'npx wrangler deploy',
     'npx wrangler d1 execute northstar2 --remote --command "DELETE FROM transactions"',
     'npx wrangler d1 execute northstar2 --remote --file wipe.sql',
+    'python scripts/send_mail.py --to mib@itm.com.ru',
+    'python scripts/board_yorum.py 252 msg.txt',
     'Set-Content app.js "hi"',
     'echo hi > app.js',
     'Set-Location "C:\\claude\\yatırım_takip"\nRemove-Item app.js',
@@ -97,24 +113,74 @@ test('Talk mode blocks mutating MCP tools and schedule/workflow, allows read MCP
   assert.equal(preTool('bak', 'run_workflow', { Script: 'pass' }).decision, 'deny')
 })
 
-test('Work mode («sinerji bitti») allows writes/commit/push/deploy, still blocks git add -A / . / commit -a', () => {
-  assert.equal(preTool('sinerji bitti', 'edit_file', { Path: 'C:\\claude\\yatırım_takip\\app.js' }).decision, 'allow')
-  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add app.js && git commit -m "ok" && git push' }).decision, 'allow')
-  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'npx wrangler deploy' }).decision, 'allow')
-  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add -A' }).decision, 'deny')
-  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add .' }).decision, 'deny')
-  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git commit -am "all"' }).decision, 'deny')
+test('Work mode («sinerji bitti») blocks direct edits and git writes in repo root, allows worktree', () => {
+  // Root is blocked
+  assert.equal(preTool('sinerji bitti', 'edit_file', { Path: `${PROJECT}/app.js` }).decision, 'deny')
+  assert.equal(preTool('sinerji bitti', 'write_file', { Path: `${ITM_ROOT}/AGENTS.md` }).decision, 'deny')
+  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add app.js' }).decision, 'deny')
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: `git -C "${ITM_ROOT}" commit -m "x"` }).decision,
+    'deny',
+  )
+
+  // Root read/worktree/ff-only sync commands are allowed
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: `git -C "${ITM_ROOT}" worktree list` }).decision,
+    'allow',
+  )
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: `git -C "${PROJECT}" pull --ff-only` }).decision,
+    'allow',
+  )
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: `git -C "${PROJECT}" merge -q --ff-only origin/main` })
+      .decision,
+    'allow',
+  )
+  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git stash list' }).decision, 'allow')
+
+  // Worktree edits and git writes are allowed
+  assert.equal(preTool('sinerji bitti', 'edit_file', { Path: `${WORKTREE}/app.js` }).decision, 'allow')
+  assert.equal(preTool('sinerji bitti', 'write_file', { Path: `${ITM_WORKTREE}/AGENTS.md` }).decision, 'allow')
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', {
+      CommandLine: `git -C "${WORKTREE}" add app.js; git -C "${WORKTREE}" commit -m "ok"; git -C "${WORKTREE}" push origin HEAD:main`,
+    }).decision,
+    'allow',
+  )
+  assert.equal(
+    preTool(
+      'sinerji bitti',
+      'run_command',
+      { CommandLine: 'git add app.js; git commit -m "ok"; git push origin HEAD:main' },
+      { cwd: WORKTREE },
+    ).decision,
+    'allow',
+  )
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: `Set-Location "${WORKTREE}"\ngit add app.js` }).decision,
+    'allow',
+  )
+
+  // Sweep commands remain blocked even in worktree
+  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add -A' }, { cwd: WORKTREE }).decision, 'deny')
+  assert.equal(preTool('sinerji bitti', 'run_command', { CommandLine: 'git add .' }, { cwd: WORKTREE }).decision, 'deny')
+  assert.equal(
+    preTool('sinerji bitti', 'run_command', { CommandLine: 'git commit -am "all"' }, { cwd: WORKTREE }).decision,
+    'deny',
+  )
 })
 
 test('Mode re-locks immediately on next user message without «sinerji bitti»', () => {
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sinerji-cycle-'))
-  const env = makeEnv()
+  const env = makeEnv(WORKTREE)
   assert.equal(
-    preTool('sinerji bitti', 'edit_file', { Path: 'C:\\claude\\yatırım_takip\\app.js' }, { stateDir, env }).decision,
+    preTool('sinerji bitti', 'edit_file', { Path: `${WORKTREE}/app.js` }, { stateDir, env, cwd: WORKTREE }).decision,
     'allow',
   )
   assert.equal(
-    preTool('güzel oldu şimdi şuna bakalım', 'edit_file', { Path: 'C:\\claude\\yatırım_takip\\app.js' }, { stateDir, env }).decision,
+    preTool('güzel oldu şimdi şuna bakalım', 'edit_file', { Path: `${WORKTREE}/app.js` }, { stateDir, env, cwd: WORKTREE })
+      .decision,
     'deny',
   )
 })
@@ -132,4 +198,42 @@ test('CLI stdin/stdout end-to-end execution works via node sinerji-kilidi.mjs', 
   const parsed = JSON.parse(out)
   assert.equal(parsed.decision, 'deny')
   assert.match(parsed.reason, /sinerji bitti/)
+})
+
+test('pencere.mjs opens worktree outside repo, pushes, closes cleanly, and fast-forwards root', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pencere-test-'))
+  const remoteDir = path.join(tmp, 'remote.git')
+  const repoDir = path.join(tmp, 'demo-proje')
+  const pencerelerDir = path.join(tmp, 'gemini-pencereler')
+  const prevEnv = process.env.GEMINI_PENCERELER_DIR
+  process.env.GEMINI_PENCERELER_DIR = pencerelerDir
+  try {
+    execFileSync('git', ['init', '--bare', remoteDir], { stdio: 'ignore' })
+    execFileSync('git', ['clone', remoteDir, repoDir], { stdio: 'ignore' })
+    execFileSync('git', ['-C', repoDir, 'checkout', '-b', 'main'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', repoDir, 'config', 'user.name', 'Test'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', repoDir, 'config', 'user.email', 'test@example.com'], { stdio: 'ignore' })
+    fs.writeFileSync(path.join(repoDir, 'a.txt'), 'v1\n')
+    execFileSync('git', ['-C', repoDir, 'add', 'a.txt'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', repoDir, 'commit', '-m', 'init'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', repoDir, 'push', '-u', 'origin', 'main'], { stdio: 'ignore' })
+
+    const opened = openWorktree(repoDir, 'gorev-1')
+    assert.equal(fs.existsSync(opened.wtPath), true)
+    assert.equal(fs.statSync(path.join(opened.wtPath, '.git')).isFile(), true)
+    assert.equal(fs.statSync(path.join(repoDir, '.git')).isDirectory(), true)
+
+    fs.writeFileSync(path.join(opened.wtPath, 'a.txt'), 'v2\n')
+    execFileSync('git', ['-C', opened.wtPath, 'add', 'a.txt'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', opened.wtPath, 'commit', '-m', 'v2'], { stdio: 'ignore' })
+    execFileSync('git', ['-C', opened.wtPath, 'push', 'origin', 'HEAD:main'], { stdio: 'ignore' })
+
+    closeWorktree(repoDir, 'gorev-1')
+    assert.equal(fs.existsSync(opened.wtPath), false)
+    assert.equal(fs.readFileSync(path.join(repoDir, 'a.txt'), 'utf8').trim(), 'v2')
+  } finally {
+    if (prevEnv === undefined) delete process.env.GEMINI_PENCERELER_DIR
+    else process.env.GEMINI_PENCERELER_DIR = prevEnv
+    fs.rmSync(tmp, { recursive: true, force: true })
+  }
 })
