@@ -36,7 +36,7 @@ const CHOICES = [
   { key: "prevClose", label: "Previous close", cells: ["prevClose"], group: "Reference" },
   { key: "range52", label: "52-week low / high", cells: ["low52", "high52"], group: "Reference" },
   { key: "ath", label: "All-time high", cells: ["ath"], group: "Reference" },
-  { key: "be", label: "Break-even · all costs (held only)", cells: ["be"], group: "Position" },
+  { key: "be", label: "Break-even (held) · Buy target (watchlist)", cells: ["be"], group: "Position" },
 ];
 
 // Short name on the cell and the long one in the legend.
@@ -61,6 +61,7 @@ const CELLS = {
   high52: ["52H", "52-week high"],
   ath: ["ATH", "All-time high"],
   be: ["BE", "Break-even price, all costs"],
+  buy: ["BUY", "Buy target price (click to edit)"],
 };
 
 const SORT_LABELS = { added: "As added", market: "Market", ticker: "Ticker", nearest: "Nearest level" };
@@ -92,6 +93,7 @@ let refreshTimer = null;
 // Drag to reorder: the row being moved (null when none) and the save of the last drop,
 // which a load waits for so it never brings back the order from before the drop.
 let drag = null;
+let editingTargetId = "";
 let renderWaiting = false;
 let orderSave = Promise.resolve();
 
@@ -103,12 +105,13 @@ const el = (id) => document.getElementById(id);
 // Called whenever the Levels view is opened.
 export function openLevelsPage() {
   view.editing = false;
+  editingTargetId = "";
   bindLevelsPage();
   renderLevels();
   if (!view.loading && (!view.loaded || Date.now() - view.fetchedAt > REFRESH_MS)) loadLevels();
   if (!refreshTimer) {
     refreshTimer = window.setInterval(() => {
-      if (state.activeView !== "levels" || document.visibilityState !== "visible" || view.loading || view.busy) return;
+      if (state.activeView !== "levels" || document.visibilityState !== "visible" || view.loading || view.busy || editingTargetId) return;
       loadLevels();
     }, REFRESH_MS);
   }
@@ -118,6 +121,7 @@ export function openLevelsPage() {
 // Another user may sign in on this page: forget the list that was loaded.
 export function resetLevelsPage() {
   loadToken += 1;
+  editingTargetId = "";
   Object.assign(view, { loaded: false, loading: false, tickers: [], collapsed: [], autoMarked: true, rows: [], pending: 0, feedback: "", feedbackError: false, choose: null, busy: false, editing: false, fetchedAt: 0 });
 }
 
@@ -283,6 +287,85 @@ function removeTicker(id) {
   saveView({ tickers: view.tickers });
 }
 
+function saveTarget(id, target) {
+  const apply = (item) => {
+    if ((item.id || tickerKey(item)) !== id) return item;
+    if (target == null) {
+      const next = { ...item };
+      delete next.target;
+      return "id" in item ? { ...next, target: null } : next;
+    }
+    return { ...item, target };
+  };
+  view.tickers = view.tickers.map(apply);
+  view.rows = view.rows.map(apply);
+  renderLevels();
+  loadToken += 1;
+  view.loading = false;
+  orderSave = saveView({ tickers: view.tickers });
+  if (view.pending) orderSave.then(() => { if (!view.loading) loadLevels(); });
+}
+
+function openTargetEditor(button) {
+  const rowEl = button.closest("[data-level-id]");
+  if (!rowEl) return;
+  const id = rowEl.dataset.levelId;
+  const row = view.rows.find((item) => item.id === id);
+  if (!row) return;
+  editingTargetId = id;
+  const box = document.createElement("span");
+  box.className = "lv-cell lv-buy lv-buy-editing";
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "decimal";
+  input.className = "lv-buy-input";
+  input.value = Number.isFinite(Number(row.target)) && Number(row.target) > 0 ? String(row.target) : "";
+  input.placeholder = "--";
+  input.setAttribute("aria-label", `Buy target price for ${row.symbol}`);
+  const label = document.createElement("small");
+  label.textContent = CELLS.buy[0];
+  box.append(input, label);
+  button.replaceWith(box);
+  input.focus();
+  input.select();
+
+  let done = false;
+  const finish = (commit) => {
+    if (done) return;
+    done = true;
+    editingTargetId = "";
+    if (!commit) {
+      renderLevels();
+      return;
+    }
+    const raw = input.value.trim().replace(/\s+/g, "").replace(",", ".");
+    if (!raw) {
+      if (row.target != null) saveTarget(id, null);
+      else renderLevels();
+      return;
+    }
+    const num = Number(raw);
+    if (Number.isFinite(num) && num > 0 && num <= 1e12) {
+      const clean = Number(num.toPrecision(10));
+      if (clean !== row.target) saveTarget(id, clean);
+      else renderLevels();
+      return;
+    }
+    renderLevels();
+  };
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  });
+  input.addEventListener("blur", () => finish(true));
+}
+
 
 // ---- Drawing ----
 
@@ -353,13 +436,18 @@ function heldPositions(row) {
     .map(({ position }) => ({ qty: position.openQty, basis: position.openCost, balance: position.balance, fee: position.sellFee, taxRate: position.taxRate }));
 }
 
-// The row with its break-even added to the values (held tickers only).
-// held: true when the ticker has an open position, even one already recouped.
-function withBreakEven(row) {
+// The row with its break-even (held tickers) or buy target (Watchlist tickers) added to values.
+// held: true when the ticker has an open position with a BE figure, even one already recouped.
+function withPositionValues(row, held) {
+  const isWatch = !held.has(tickerKey(row));
+  if (isWatch) {
+    const buy = Number.isFinite(Number(row.target)) && Number(row.target) > 0 ? Number(row.target) : null;
+    return { ...row, watch: true, held: false, values: { ...row.values, buy } };
+  }
   const positions = heldPositions(row);
-  if (!positions.length) return row;
+  if (!positions.length) return { ...row, watch: false };
   const breakEven = combinedBreakEven(positions);
-  return { ...row, held: true, breakEven, values: { ...row.values, be: breakEven ? breakEven.price : null } };
+  return { ...row, watch: false, held: true, breakEven, values: { ...row.values, be: breakEven ? breakEven.price : null } };
 }
 
 // Equal values: 52H before ATH, the current price last.
@@ -367,6 +455,7 @@ const TIE_ORDER = { high52: 1, ath: 2, price: 3 };
 
 // The ladder of one row: chosen values sorted by price with the current price
 // among them, then the values this ticker has too little history for.
+// On Watchlist rows, an unset BUY target sits on the far left as "--".
 function ladderHtml(row, cells) {
   const liveMissing = !Number.isFinite(row.price);
   const price = liveMissing ? row.values.prevClose : row.price;
@@ -375,11 +464,17 @@ function ladderHtml(row, cells) {
     return `<span class="lv-note">${escapeHtml(reason)}</span>`;
   }
   const decimals = decimalsFor(price);
+  const showBuy = Boolean(row.watch) && cells.includes("be");
+  const hasBuy = showBuy && Number.isFinite(row.values.buy);
   const items = cells
-    .filter((key) => Number.isFinite(row.values[key]))
+    .filter((key) => (key !== "be" || row.held) && Number.isFinite(row.values[key]))
     .map((key) => ({ key, value: row.values[key] }));
+  if (hasBuy) items.push({ key: "buy", value: row.values.buy });
   items.push({ key: "price", value: price });
   items.sort((left, right) => left.value - right.value || (TIE_ORDER[left.key] || 0) - (TIE_ORDER[right.key] || 0));
+  const leading = showBuy && !hasBuy
+    ? [`<button type="button" class="lv-cell lv-buy lv-buy-empty" data-level-target title="${escapeAttr(CELLS.buy[1])}"><b>--</b><small>${escapeHtml(CELLS.buy[0])}</small></button>`]
+    : [];
   const filled = items.map((item) => {
     const isPrice = item.key === "price";
     const title = isPrice
@@ -390,6 +485,9 @@ function ladderHtml(row, cells) {
       : item.key === "be" && item.value < 0
         ? CELLS.be[0]
         : `${CELLS[item.key][0]} · ${percentText(item.value, price)}`;
+    if (item.key === "buy") {
+      return `<button type="button" class="lv-cell lv-buy" data-level-target title="${escapeAttr(title)}"><b>${formatNumber(item.value, decimals)}</b><small>${escapeHtml(note)}</small></button>`;
+    }
     return `<span class="lv-cell lv-${item.key}" title="${escapeAttr(title)}"><b>${formatNumber(item.value, decimals)}</b><small>${escapeHtml(note)}</small></span>`;
   });
   const empty = cells
@@ -404,18 +502,19 @@ function ladderHtml(row, cells) {
           : `${CELLS[key][1]} is not available.`;
       return `<span class="lv-cell lv-missing" title="${escapeAttr(title)}"><b>—</b><small>${escapeHtml(CELLS[key][0])}</small></span>`;
     });
-  return [...filled, ...empty].join("");
+  return [...leading, ...filled, ...empty].join("");
 }
 
 function nearestDistance(row, cells) {
   const price = Number.isFinite(row.price) ? row.price : row.values.prevClose;
   if (!Number.isFinite(price)) return Infinity;
-  const distances = cells.filter((key) => Number.isFinite(row.values[key])).map((key) => Math.abs(row.values[key] / price - 1));
+  const keys = row.watch && cells.includes("be") ? [...cells, "buy"] : cells;
+  const distances = keys.filter((key) => Number.isFinite(row.values[key])).map((key) => Math.abs(row.values[key] / price - 1));
   return distances.length ? Math.min(...distances) : Infinity;
 }
 
-function sortedRows(cells) {
-  const rows = view.rows.map(withBreakEven);
+function sortedRows(cells, held) {
+  const rows = view.rows.map((row) => withPositionValues(row, held));
   const byTicker = (left, right) => left.symbol.localeCompare(right.symbol);
   if (view.sort === "ticker") rows.sort(byTicker);
   if (view.sort === "market") rows.sort((left, right) => MARKET_ORDER.indexOf(left.market) - MARKET_ORDER.indexOf(right.market) || byTicker(left, right));
@@ -501,8 +600,8 @@ export function renderLevels() {
   el("levels-sort").value = view.sort;
   renderStatus();
   renderFeedback();
-  // A row is being dragged: redraw once it is dropped.
-  if (drag) {
+  // A row is being dragged or a target is being typed: redraw once finished.
+  if (drag || editingTargetId) {
     renderWaiting = true;
     return;
   }
@@ -512,7 +611,7 @@ export function renderLevels() {
     return;
   }
   const held = heldKeys();
-  const sorted = sortedRows(cells);
+  const sorted = sortedRows(cells, held);
   if (!view.rows.length) {
     view.editing = false;
     table.innerHTML = `<div class="empty-card">No tickers yet. Type one above; open positions show up here on their own.</div>`;
@@ -582,6 +681,11 @@ function bindLevelsPage() {
 
   el("levels-table").addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
+    const targetButton = event.target.closest("[data-level-target]");
+    if (targetButton) {
+      openTargetEditor(targetButton);
+      return;
+    }
     const edit = event.target.closest("[data-level-edit]");
     if (edit) {
       view.editing = !view.editing;

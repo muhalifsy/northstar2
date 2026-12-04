@@ -115,8 +115,9 @@ internal names (`abd` keys, ids, `js/abd.js`, D1 tables) keep their old spelling
   when Edit (next to the Watchlist heading) is toggled on.
 - `js/break-even.js` break-even price of an open holding (pure; `node --test tests/break-even.test.js`): price at
   which selling every open share, after tax on the gain over the FIFO basis and the sale fee, pays back the deposit
-  shadow balance. Levels shows it as `BE` (Show key `be`, held tickers only, one combined value per ticker from
-  `state.openLots` / `trOpenLots` / `cryptoOpenLots`; TL-bought BTC never joins the USD crypto row).
+  shadow balance. Levels shows it as `BE` on held tickers and as an inline-editable `BUY` target price on Watchlist
+  tickers (same Show key `be` and blue colour; unset `BUY` sits on the far left as `--`, stored as `target` on the
+  saved ticker in `user_settings`; TL-bought BTC never joins the USD crypto row).
 - `js/mobile.js` phone page menu: sets `body[data-mobile-page]` + the active view; `mobile.css` shows each page's parts
 
 ## Phone layout

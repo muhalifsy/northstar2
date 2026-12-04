@@ -99,13 +99,25 @@ function parseTickerInput(text) {
   return { symbol: clean, market: "" };
 }
 
+function cleanTarget(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0 || num > 1e12) return null;
+  return Number(num.toPrecision(10));
+}
+
 // `auto`: added because it is held (POST /api/levels/sync); dropped again once
 // the position is closed. Rows the user added themselves never carry it.
+// `target`: optional user-entered buy target price for a Watchlist ticker.
 function cleanTicker(value) {
   const market = String(value?.market || "");
   const parsed = parseTickerInput(value?.symbol);
   if (!MARKETS[market] || !parsed) return null;
-  return value?.auto === true ? { symbol: parsed.symbol, market, auto: true } : { symbol: parsed.symbol, market };
+  const ticker = { symbol: parsed.symbol, market };
+  if (value?.auto === true) ticker.auto = true;
+  const target = cleanTarget(value?.target);
+  if (target != null) ticker.target = target;
+  return ticker;
 }
 
 const BIST_OWN_SERIES = new Set(["ALTINS1", "DMLKT"]);
@@ -482,6 +494,7 @@ function rowFor(ticker, entry, price, waiting) {
     symbol: ticker.symbol,
     market: ticker.market,
     auto: ticker.auto === true,
+    target: ticker.target ?? null,
     price: Number.isFinite(price) ? price : null,
     waiting,
     lastDate: entry?.lastDate || "",
@@ -550,7 +563,13 @@ export async function handlePutLevels(request, env) {
   const known = new Map(current.tickers.map((ticker) => [tickerId(ticker), ticker]));
   const next = cleanSettings({
     tickers: Array.isArray(body.tickers)
-      ? body.tickers.map(cleanTicker).filter((ticker) => ticker && known.has(tickerId(ticker))).map((ticker) => known.get(tickerId(ticker)))
+      ? body.tickers.map(cleanTicker).filter((ticker) => ticker && known.has(tickerId(ticker))).map((ticker) => {
+        const saved = known.get(tickerId(ticker));
+        const merged = { symbol: saved.symbol, market: saved.market };
+        if (saved.auto === true) merged.auto = true;
+        if (ticker.target != null) merged.target = ticker.target;
+        return merged;
+      })
       : current.tickers,
     show: Array.isArray(body.show) ? body.show : current.show,
     sort: body.sort ?? current.sort,

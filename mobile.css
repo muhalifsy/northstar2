@@ -526,6 +526,11 @@
     padding: 4px 6px;
   }
 
+  .lv-buy-input {
+    max-width: 72px;
+    font-size: 16px;
+  }
+
   /* ---- Admin approvals ---- */
   .admin-modal-card {
     width: calc(100vw - 16px);

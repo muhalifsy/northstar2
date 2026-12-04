@@ -2542,9 +2542,39 @@ button.danger {
 .lv-high52 { background: #e5e7eb; color: #1f2937; }
 /* ATH: the same grey family, one tone darker. */
 .lv-ath { background: #9ca3af; color: #111827; }
-/* BE (break-even of an open position): solid blue with a ring like NOW, so it stands out. */
-.lv-be { background: #1d4ed8; color: #fff; }
-.lv-cell.lv-be { box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.25); }
+/* BE (break-even of an open position) and BUY (buy target on Watchlist): solid blue with a ring like NOW. */
+.lv-be,
+.lv-buy { background: #1d4ed8; color: #fff; }
+.lv-cell.lv-be,
+.lv-cell.lv-buy { box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.25); }
+button.lv-cell.lv-buy {
+  cursor: pointer;
+}
+button.lv-cell.lv-buy:hover {
+  transform: none;
+  filter: brightness(1.08);
+}
+.lv-buy-input {
+  width: 100%;
+  min-width: 54px;
+  max-width: 82px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-size: clamp(0.78rem, 0.62vw + 0.3rem, 0.9rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: center;
+  outline: none;
+}
+.lv-buy-input::placeholder {
+  color: rgba(255, 255, 255, 0.65);
+}
 .lv-cell.lv-missing { background: transparent; border: 2px dashed var(--line); color: var(--muted); }
 
 /* Sale lot choice and "separate" switch inside the movement lists. */
