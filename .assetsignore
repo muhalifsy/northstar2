@@ -3,6 +3,7 @@ worker
 wrangler.toml
 schema.sql
 README.md
+AGENTS.md
 .gitignore
 .assetsignore
 .git
