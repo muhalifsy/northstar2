@@ -11,7 +11,8 @@ binding = "DB"
 database_name = "northstar2"
 database_id = "6c1fab4d-84ef-46e1-862b-ff471b70904b"
 
-# 06:00 UTC daily: split scan. :15 hourly: crypto prices + rotating crypto
-# candle tails, and at 06:15 the TL deposit / USD GS3M curves (see scheduled()).
+# :15 hourly: crypto prices, rotating crypto candle tails, candle-years cache,
+# price-data quality, chunked split scan, USD/TRY fill; at 06:15 UTC also the
+# TL deposit and USD GS3M curves (see scheduled() in _worker.js).
 [triggers]
-crons = ["0 6 * * *", "15 * * * *"]
+crons = ["15 * * * *"]

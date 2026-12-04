@@ -11,8 +11,6 @@ import { handleSplits, scanAllPortfolioSplits } from "./worker/market/splits.js"
 import { handleGetLevels, handlePutLevels, handleAddLevels, handleSyncLevels } from "./worker/market/levels.js";
 import { handleGs3m, handleRates, handleRateSeries, handleFillRates, fillUsdTryRates, handleYields, getGs3mCurve, getTryDepositCurve } from "./worker/market/rates.js";
 
-const SPLIT_SCAN_CRON = "0 6 * * *";
-
 // Market data endpoints read and fill the shared D1 cache and call outside
 // sources, so they need a signed-in user: a bot calling them could use up the
 // daily D1 quota, and then the app's own loads fail.
@@ -70,10 +68,6 @@ async function refreshHeldCryptoHistoryTails(env) {
 
 export default {
   async scheduled(event, env, ctx) {
-    if (event.cron === SPLIT_SCAN_CRON) {
-      ctx.waitUntil(scanAllPortfolioSplits(env));
-      return;
-    }
     ctx.waitUntil(runHourlyMarketRefresh(env));
   },
 
