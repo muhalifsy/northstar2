@@ -2321,6 +2321,39 @@ button.danger {
   border-top: 2px solid var(--line);
 }
 
+.lv-group-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lv-group-bar .lv-group-head {
+  width: auto;
+}
+
+.lv-group-edit {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.lv-group-edit:hover {
+  background: var(--surface-strong);
+  color: var(--ink);
+}
+
+.lv-group-edit.is-active {
+  background: var(--surface-strong);
+  border-color: var(--muted);
+  color: var(--ink);
+}
+
 .lv-group-head {
   display: flex;
   align-items: center;
@@ -2453,16 +2486,6 @@ button.danger {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-
-/* Remove shows when the pointer is over the row (always on phones, mobile.css). */
-.lv-row .lv-remove {
-  opacity: 0;
-}
-
-.lv-row:hover .lv-remove,
-.lv-remove:focus-visible {
-  opacity: 1;
 }
 
 .lv-dragging .lv-remove {

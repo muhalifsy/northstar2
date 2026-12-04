@@ -82,6 +82,7 @@ const view = {
   feedbackError: false,
   choose: null,
   busy: false,
+  editing: false,
   fetchedAt: 0,
 };
 
@@ -101,6 +102,7 @@ const el = (id) => document.getElementById(id);
 
 // Called whenever the Levels view is opened.
 export function openLevelsPage() {
+  view.editing = false;
   bindLevelsPage();
   renderLevels();
   if (!view.loading && (!view.loaded || Date.now() - view.fetchedAt > REFRESH_MS)) loadLevels();
@@ -116,7 +118,7 @@ export function openLevelsPage() {
 // Another user may sign in on this page: forget the list that was loaded.
 export function resetLevelsPage() {
   loadToken += 1;
-  Object.assign(view, { loaded: false, loading: false, tickers: [], collapsed: [], autoMarked: true, rows: [], pending: 0, feedback: "", feedbackError: false, choose: null, busy: false, fetchedAt: 0 });
+  Object.assign(view, { loaded: false, loading: false, tickers: [], collapsed: [], autoMarked: true, rows: [], pending: 0, feedback: "", feedbackError: false, choose: null, busy: false, editing: false, fetchedAt: 0 });
 }
 
 
@@ -455,9 +457,9 @@ function rowHtml(row, cells, held) {
       <select class="lv-market lv-market-${row.market}" data-level-market aria-label="Market of ${escapeAttr(row.symbol)}"${isHeld ? " disabled" : ""}>${markets}</select>
       <strong class="lv-ticker${isHeld ? " lv-held" : ""}" title="${escapeAttr(info)}">${escapeHtml(row.symbol)}${row.error ? `<span class="lv-flag" aria-hidden="true">!</span>` : ""}</strong>
       <div class="lv-ladder">${ladderHtml(row, cells)}</div>
-      ${isHeld ? "" : `<span class="lv-edit">
+      ${view.editing && !isHeld ? `<span class="lv-edit">
         <button type="button" class="lv-remove" data-level-remove aria-label="Remove ${escapeAttr(row.symbol)}" title="Remove">×</button>
-      </span>`}
+      </span>` : ""}
     </div>
   `;
 }
@@ -512,18 +514,23 @@ export function renderLevels() {
   const held = heldKeys();
   const sorted = sortedRows(cells);
   if (!view.rows.length) {
+    view.editing = false;
     table.innerHTML = `<div class="empty-card">No tickers yet. Type one above; open positions show up here on their own.</div>`;
     return;
   }
+  if (view.editing && !sorted.some((row) => !held.has(tickerKey(row)))) view.editing = false;
   table.innerHTML = GROUPS.map((group) => {
     const inGroup = (row) => (group.key === "watch" ? !held.has(tickerKey(row)) : held.has(tickerKey(row)) && row.market === group.key);
     const rows = sorted.filter(inGroup);
     if (!rows.length) return "";
     const open = !view.collapsed.includes(group.key);
-    const head = `
+    const headButton = `
       <button type="button" class="lv-group-head" data-level-group="${group.key}" aria-expanded="${open}">
         <span class="lv-group-arrow" aria-hidden="true">${open ? "▾" : "▸"}</span>${group.label}<span class="lv-group-count">${rows.length}</span>
       </button>`;
+    const head = group.key === "watch" && open
+      ? `<div class="lv-group-bar">${headButton}<button type="button" class="lv-group-edit${view.editing ? " is-active" : ""}" data-level-edit aria-pressed="${view.editing}">${view.editing ? "Done" : "Edit"}</button></div>`
+      : headButton;
     const body = open
       ? rows.map((row) => rowHtml(row, cells, held)).join("")
       : "";
@@ -575,10 +582,17 @@ function bindLevelsPage() {
 
   el("levels-table").addEventListener("click", (event) => {
     if (!(event.target instanceof Element)) return;
+    const edit = event.target.closest("[data-level-edit]");
+    if (edit) {
+      view.editing = !view.editing;
+      renderLevels();
+      return;
+    }
     const group = event.target.closest("[data-level-group]");
     if (group) {
       const key = group.dataset.levelGroup;
       view.collapsed = view.collapsed.includes(key) ? view.collapsed.filter((item) => item !== key) : [...view.collapsed, key];
+      if (key === "watch" && view.collapsed.includes("watch")) view.editing = false;
       renderLevels();
       saveView({ collapsed: view.collapsed });
       return;
