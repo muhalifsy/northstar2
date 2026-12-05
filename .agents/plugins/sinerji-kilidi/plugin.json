@@ -1,8 +1,8 @@
 {
   "name": "sinerji-kilidi",
   "displayName": "Sinerji Kilidi",
-  "version": "1.0.0",
-  "description": "Konuşma modu varsayılan: proje dosyalarını değiştirme, git yazma, deploy ve DB yazma yalnız son mesajda «sinerji bitti» geçtiğinde açılır; okuma ve proje dışına yedek alma her zaman serbesttir.",
+  "version": "1.1.0",
+  "description": "Konuşma modu varsayılan: proje dosyalarını değiştirme, git yazma, deploy ve DB yazma yalnız son mesajda «sinerji bitti» geçtiğinde açılır; okuma ve proje dışına yedek alma her zaman serbesttir. Karar itm-master/tools/sinerji-modu/hooks/kural.mjs ortak çekirdeğinde (Claude eklentisiyle aynı).",
   "author": {
     "name": "Suleyman"
   }
