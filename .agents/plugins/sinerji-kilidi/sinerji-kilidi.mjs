@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // Gemini/Antigravity bağlayıcısı. Karar ortak çekirdekte:
 // C:/claude/itm-master/tools/sinerji-modu/hooks/kural.mjs (Claude eklentisiyle aynı dosya,
-// 2026-12-05; itm CLAUDE_ALL «Eklentiler: ortak kural çekirdeği»). Yol SINERJI_KURAL ile ezilir.
+// 2026-12-05; itm HISTORY «Eklentiler: ortak kural çekirdeği»). Yol SINERJI_KURAL ile ezilir.
 // Çekirdek yüklenemezse ya da hata verirse araç çağrısı reddedilir (fail-closed).
 //
 // Burada kalanlar: Antigravity kanca biçimi, konuşma başına durum dosyası, dosya
