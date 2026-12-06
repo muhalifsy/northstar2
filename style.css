@@ -1422,6 +1422,12 @@ button.danger {
   font-weight: 700;
 }
 
+.cashflow-summary-table .avg-date-row td {
+  font-weight: 500;
+  color: #546357;
+  white-space: nowrap;
+}
+
 /* Compact summary sits directly above the movements table in the same scroll,
    with no header of its own — its columns are width-matched to the movements
    table (Note/%, Date/Year, TRY/TR, USD/ABD, USDT/Crypto) so the movements
