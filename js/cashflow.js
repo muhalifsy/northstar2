@@ -8,7 +8,7 @@ import { refreshCryptoPrices } from "./crypto.js";
 import { invalidateCashFlowReturns, cashBalancesForDate, setMarketDataMessages } from "./performance.js";
 import { accountUsdCashSplitForDate, getYearsQuarterCashRows, cryptoHistorySymbol } from "./quarter.js";
 import { cashFlowDiffDays, cashFlowYieldForDate } from "./interest.js";
-import { weightedEntryDate, formatIsoDdMmYyyy } from "./avg-date.js";
+import { weightedEntryDate, formatIsoDdMmYyyy, usdYieldValueFromAvgDate } from "./avg-date.js";
 
 export { cashFlowDiffDays, cashFlowYieldForDate };
 
@@ -368,13 +368,15 @@ function renderCashFlowSummary(movements) {
   const yearly = years.slice().sort((a, b) => b.localeCompare(a)).map((year) => cashFlowSummarizeYear(year, [year], tryCalc, usdCalc, false));
 
   // Columns are now per-asset (ABD / Crypto / TR). The top rows are the
-  // portfolio totals: "Current" (live values), "Avg Date" (weighted entry
-  // date), then "Invested" (cost in), with the per-year invested rows below.
+  // portfolio totals: "Current" (live values), "USD Yield" (GS3M value from
+  // Avg Date), "Avg Date" (weighted entry date), then "Invested" (cost in),
+  // with the per-year invested rows below.
   const currentRow = { label: "Current", returnPercent: null, abd: total.currentUsd, crypto: total.currentUsdt, tr: total.currentTryUsd };
+  const usdYieldRow = { label: "USD Yield", isYieldRow: true, returnPercent: null, tr: total.usdYieldTry, abd: total.usdYieldUsd, crypto: total.usdYieldUsdt };
   const avgDateRow = { label: "Avg Date", isDateRow: true, returnPercent: null, tr: total.avgDateTry, abd: total.avgDateUsd, crypto: total.avgDateUsdt };
   const investedRow = { label: "Invested", returnPercent: total.returnPercent, abd: total.investedUsd, crypto: total.investedUsdt, tr: total.investedTryUsd };
   const yearlyRows = yearly.map((row) => ({ label: row.label, returnPercent: row.returnPercent, abd: row.investedUsd, crypto: row.investedUsdt, tr: row.investedTryUsd }));
-  elements.cashflowSummaryBody.innerHTML = [currentRow, avgDateRow, investedRow, ...yearlyRows].map(cashFlowSummaryRow).join("");
+  elements.cashflowSummaryBody.innerHTML = [currentRow, usdYieldRow, avgDateRow, investedRow, ...yearlyRows].map(cashFlowSummaryRow).join("");
 
   // Profit moved out of the table into its own card: full profit (opportunity
   // + tax deducted) / simple profit (current − invested, no opportunity).
@@ -523,7 +525,11 @@ function cashFlowSummarizeYear(label, years, tryCalc, usdCalc, isTotal) {
   const avgDateUsd = isTotal ? weightedEntryDate(rows.filter((row) => row.currency === "USD").map(toDateEntry)) : null;
   const avgDateUsdt = isTotal ? weightedEntryDate(rows.filter((row) => row.currency === "USDT").map(toDateEntry)) : null;
   const avgDateTry = isTotal ? weightedEntryDate(rows.filter((row) => row.currency === "TRY").map(toDateEntry)) : null;
-  return { label, returnPercent, investedUsd, investedUsdt, investedTryUsd, currentUsd, currentUsdt, currentTryUsd, avgDateUsd, avgDateUsdt, avgDateTry, opportunityUsdCost, opportunityTryUsd, profit };
+  const usdCurve = state.cashFlowYields.usd.points;
+  const usdYieldUsd = isTotal ? usdYieldValueFromAvgDate(investedUsd, avgDateUsd, TODAY_ISO, usdCurve) : null;
+  const usdYieldUsdt = isTotal ? usdYieldValueFromAvgDate(investedUsdt, avgDateUsdt, TODAY_ISO, usdCurve) : null;
+  const usdYieldTry = isTotal ? usdYieldValueFromAvgDate(investedTryUsd, avgDateTry, TODAY_ISO, usdCurve) : null;
+  return { label, returnPercent, investedUsd, investedUsdt, investedTryUsd, currentUsd, currentUsdt, currentTryUsd, avgDateUsd, avgDateUsdt, avgDateTry, usdYieldUsd, usdYieldUsdt, usdYieldTry, opportunityUsdCost, opportunityTryUsd, profit };
 }
 
 
@@ -600,6 +606,9 @@ function cashFlowConvertTryInterestToUsd(year, interestTry) {
 function cashFlowSummaryRow(row) {
   if (row.isDateRow) {
     return `<tr class="total-row avg-date-row"><td></td><td>${row.label}</td><td>${formatIsoDdMmYyyy(row.tr)}</td><td>${formatIsoDdMmYyyy(row.abd)}</td><td>${formatIsoDdMmYyyy(row.crypto)}</td></tr>`;
+  }
+  if (row.isYieldRow) {
+    return `<tr class="total-row usd-yield-row"><td></td><td>${row.label}</td><td>${cashFlowEmptyMoney(row.tr)}</td><td>${cashFlowEmptyMoney(row.abd)}</td><td>${cashFlowEmptyMoney(row.crypto)}</td></tr>`;
   }
   const isSummary = row.label === "Current" || row.label === "Invested";
   const pctClass = row.returnPercent == null ? "muted" : row.returnPercent >= 0 ? "positive" : "negative";

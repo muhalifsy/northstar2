@@ -1,7 +1,7 @@
 // Run: node --test tests/avg-date.test.js
 import test from "node:test";
 import assert from "node:assert/strict";
-import { weightedEntryDate, formatIsoDdMmYyyy } from "../js/avg-date.js";
+import { weightedEntryDate, formatIsoDdMmYyyy, usdYieldValueFromAvgDate } from "../js/avg-date.js";
 
 test("returns null for empty, invalid, or fully withdrawn series", () => {
   assert.equal(weightedEntryDate([]), null);
@@ -135,4 +135,21 @@ test("formatIsoDdMmYyyy formats ISO dates as dd.mm.yyyy and invalid values as -"
   assert.equal(formatIsoDdMmYyyy(null), "-");
   assert.equal(formatIsoDdMmYyyy(""), "-");
   assert.equal(formatIsoDdMmYyyy("invalid"), "-");
+});
+
+test("usdYieldValueFromAvgDate compounds principal with rolled 3M USD curve", () => {
+  const curve = [
+    { date: "2025-01-01", rate: 3.65 },
+    { date: "2025-04-01", rate: 7.3 },
+  ];
+  // Term 1: Jan 1 -> Apr 1 (90 days) at 3.65% -> 10000 * (1 + 0.0365 * 90 / 365) = 10090
+  // Term 2: Apr 1 -> May 1 (30 days) at 7.30% -> 10090 * (1 + 0.073 * 30 / 365) = 10150.54
+  assert.equal(usdYieldValueFromAvgDate(10000, "2025-01-01", "2025-05-01", curve), 10150.54);
+  // Same day -> principal unchanged
+  assert.equal(usdYieldValueFromAvgDate(10000, "2025-05-01", "2025-05-01", curve), 10000);
+  // Missing curve, missing avgDate, or non-positive principal -> null
+  assert.equal(usdYieldValueFromAvgDate(10000, "2025-01-01", "2025-05-01", []), null);
+  assert.equal(usdYieldValueFromAvgDate(10000, null, "2025-05-01", curve), null);
+  assert.equal(usdYieldValueFromAvgDate(0, "2025-01-01", "2025-05-01", curve), null);
+  assert.equal(usdYieldValueFromAvgDate(-500, "2025-01-01", "2025-05-01", curve), null);
 });

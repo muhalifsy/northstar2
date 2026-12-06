@@ -20,6 +20,8 @@
 //
 // Returns ISO "YYYY-MM-DD", or null when no net positive principal remains.
 
+import { accrueRolledDeposit } from "./interest.js";
+
 const DAY_MS = 86400000;
 const EPS = 1e-9;
 
@@ -119,4 +121,12 @@ export function formatIsoDdMmYyyy(iso) {
   if (typeof iso !== "string") return "-";
   const match = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return match ? `${match[3]}.${match[2]}.${match[1]}` : "-";
+}
+
+// Value of putting the total invested principal into a rolled 3-month USD
+// deposit (GS3M curve) on avgDate and holding it until endDate.
+export function usdYieldValueFromAvgDate(principal, avgDate, endDate, usdCurvePoints) {
+  if (!(principal > 0) || !avgDate || !endDate || !usdCurvePoints?.length) return null;
+  const interest = accrueRolledDeposit(principal, avgDate, endDate, usdCurvePoints);
+  return Math.round((principal + interest) * 100) / 100;
 }

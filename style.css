@@ -1422,7 +1422,8 @@ button.danger {
   font-weight: 700;
 }
 
-.cashflow-summary-table .avg-date-row td {
+.cashflow-summary-table .avg-date-row td,
+.cashflow-summary-table .usd-yield-row td {
   font-weight: 500;
   color: #546357;
   white-space: nowrap;
